@@ -1,92 +1,42 @@
-To install dependencies:
-```sh
+# store
+
+Practice REST API backend for S3-based file storage and user-to-user sharing, built with **Bun** (`Bun.s3`, `Bun.sql`), **TypeScript**, **Hono**, **PostgreSQL**, **Zod**, and **Clerk** webhooks (**Svix**).
+
+Built in March 2025 as a learning project to practice presigned S3 upload/download flows, relational PostgreSQL modeling, request validation, and verified webhook syncing without an ORM or external AWS SDK.
+
+## Features
+
+- **Presigned S3 URLs** ([src/s3/index.ts](src/s3/index.ts)) — generates 60-second presigned `PUT` (upload) and `GET` (download) URLs via `Bun.s3`, with extension-based MIME `Content-Type` mapping and per-user object key namespacing (`<user_id>/<key>`).
+- **PostgreSQL relational schema** ([src/db/file.ts](src/db/file.ts), [src/db/user.ts](src/db/user.ts)) — parameterized `Bun.sql` queries with `ON CONFLICT ... DO UPDATE` upserts and `JOIN` queries across `users`, `files`, and `share` (with `ON DELETE CASCADE` foreign keys and a unique `(from_user_id, to_user_id, file_key)` constraint).
+- **Schema validation** — JSON payloads validated at the route boundary with **Zod** and `@hono/zod-validator`.
+- **Clerk webhook sync** ([src/routes/userEvent/index.ts](src/routes/userEvent/index.ts)) — verifies `svix-id`, `svix-timestamp`, and `svix-signature` headers via **Svix** before syncing `user.created`, `user.updated`, and `user.deleted` events into PostgreSQL.
+
+## API endpoints
+
+| Method | Route | Purpose |
+| --- | --- | --- |
+| `POST` | `/file/upload` | Generate a presigned S3 `PUT` URL with inferred `Content-Type` |
+| `POST` | `/file/upload/confirm` | Upsert uploaded file metadata (`key`, `size`, `doc_type`, `user_id`) in PostgreSQL |
+| `POST` | `/file/get` | Generate a presigned S3 `GET` download URL |
+| `DELETE` | `/file/delete` | Delete an object from S3 and remove its metadata row |
+| `POST` | `/file/share` | Grant another user access to a file |
+| `POST` | `/file/share/remove` | Revoke a file share |
+| `POST` | `/db/getMyFiles` | List files owned by a `user_id` |
+| `POST` | `/db/getSharedToMe` | List files shared with a `user_id` |
+| `POST` | `/db/getSharedFromMe` | List files shared by a `user_id` |
+| `GET` | `/db/tables` | List user tables in PostgreSQL |
+| `POST` | `/api/webhooks` | Svix-verified Clerk webhook handler |
+
+## Quick start
+
+Configure environment variables for `Bun.s3`, `Bun.sql` (e.g. `DATABASE_URL`), and Clerk webhook verification (`SIGNING_SECRET`), create the `users`, `files`, and `share` tables (see [src/db/readme.md](src/db/readme.md)), then run:
+
+```bash
 bun install
-```
-
-To run:
-```sh
 bun run dev
+# starts Hono hot-reload server on http://localhost:3000
 ```
 
-open http://localhost:3000
+## Notes
 
-
-sql manual method 
-``` bash 
-const db = new SQL({
-  url: "postgres://username:pass@host:5432/dbname"
-  max: 20,
-  idleTimeout: 30,
-  maxLifetime: 0,
-  connectionTimeout: 30,
-  tls: true,
-  onconnect: client => console.log("Connected to database"),
-  onclose: client => console.log("Connection closed"),
-});
-```
-
-
-#### This Just Works
-``` ts 
-import { s3, write, S3Client } from "bun";
-
-// Bun.s3 reads environment variables for credentials
-// file() returns a lazy reference to a file on S3
-const metadata = s3.file("123.json");
-
-// Download from S3 as JSON
-const data = await metadata.json();
-
-// Upload to S3
-await write(metadata, JSON.stringify({ name: "John", age: 30 }));
-
-// Presign a URL (synchronous - no network request needed)
-const url = metadata.presign({
-  acl: "public-read",
-  expiresIn: 60 * 60 * 24, // 1 day
-});
-
-// Delete the file
-await metadata.delete();
-
-```
-
-#### Reading files from S3
-
-If you've used the `fetch` API, you're familiar with the `Response` and `Blob` APIs. `S3File` extends `Blob`. The same methods that work on `Blob` also work on `S3File`.
-
-```ts
-// Read an S3File as text
-const text = await s3file.text();
-
-// Read an S3File as JSON
-const json = await s3file.json();
-
-// Read an S3File as an ArrayBuffer
-const buffer = await s3file.arrayBuffer();
-
-// Get only the first 1024 bytes
-const partial = await s3file.slice(0, 1024).text();
-
-// Stream the file
-const stream = s3file.stream();
-for await (const chunk of stream) {
-  }
-
-  ```
-
-### upload object with stream 
-
-  > Bun automatically handles multipart uploads for large files
-
-  > server is handled easily by bun 
-
-  > client ? need many signed urls list, 
-  see https://chatgpt.com/share/67cd999a-c9c0-800b-9618-bd102297e7dc , need to research more
-
-### See
-// see accss control list at https://bun.sh/docs/api/s3#setting-acls
-
-// listObjects see https://github.com/oven-sh/bun/pull/16948
-
-// delete folders see https://g.co/gemini/share/2f3b17f82c58
+Because this is a practice project, a few rough edges remain: route-level auth middleware is not wired on `/file/*` or `/db/*`, `shareFile` / `removeShare` / `getSharedToMe` are missing `await`, and the `files` DDL in [src/db/readme.md](src/db/readme.md) has a misplaced line break.
