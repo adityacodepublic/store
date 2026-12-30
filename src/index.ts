@@ -6,7 +6,7 @@ import user from "@/routes/userEvent";
 import deleteFile from "@/routes/delete";
 import download from "@/routes/download";
 
-const app = new Hono();
+const app = new Hono({ strict: false });
 
 // DB - get files sql data
 app.route("/db", db);
